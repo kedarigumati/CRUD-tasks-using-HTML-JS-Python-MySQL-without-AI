@@ -1,15 +1,26 @@
 # Users CRUD: FastAPI, HTML, JavaScript, and MySQL
 
-A small REST API and single-page interface for creating, viewing, editing, and deleting users. The page and its API are served by the same FastAPI app, so you can use the app from one local address without a frontend development server or client-side page redirects.
+A small full-stack user directory. The FastAPI backend exposes a JSON API, the browser interface uses HTML/CSS/JavaScript, and MySQL stores user records. You can create, list, search, edit, and delete users.
+
+## Features and implementation
+
+- **Frontend:** `static/index.html`, `static/styles.css`, and `static/app.js` implement the single-page interface. JavaScript calls the API with `fetch`, renders results, and displays request errors.
+- **Backend:** `main.py` defines FastAPI routes, validates request bodies with Pydantic, and uses a dependency to open and close MySQL connections.
+- **Database:** MySQL stores user IDs, names, email addresses, and password hashes. SQL values are passed as parameters rather than interpolated into query strings.
+- **Passwords:** New passwords are salted and hashed with PBKDF2-HMAC-SHA256 before storage. The API never returns password hashes. This project does not implement sign-in or authentication.
 
 ## Requirements
 
 - Python 3.10 or newer
-- MySQL Server 8.0 or newer, running locally or reachable from your machine
+- MySQL Server 8.0 or newer
 
-## 1. Create the database and table
+## Installation and setup
 
-Connect to MySQL as a user that can create databases and tables, then run:
+Run commands from the repository folder.
+
+### 1. Create the MySQL database and table
+
+Connect to MySQL using a client such as MySQL Workbench or the `mysql` command-line client, then run:
 
 ```sql
 CREATE DATABASE IF NOT EXISTS `crud-python`
@@ -23,34 +34,31 @@ CREATE TABLE IF NOT EXISTS users (
   firstname VARCHAR(100) NOT NULL,
   lastname VARCHAR(100) NOT NULL,
   emailid VARCHAR(254) NOT NULL UNIQUE,
-  passowrd VARCHAR(255) NOT NULL
+  password VARCHAR(255) NOT NULL
 );
 ```
 
-The requested column spelling `passowrd` is retained in the database. It stores a salted password hash, not the original password. The additional `id` column is the primary key used to identify a user when editing or deleting one.
+The column name must be `password` (not `passowrd`), because that is the name used by the application. If you created the table earlier with the misspelled column, correct it once with:
 
-## 2. Configure the MySQL connection
-
-From the project folder, create a local `.env` file from the example:
-
-**Windows PowerShell**
-
-```powershell
-Copy-Item .env.example .env
-notepad .env
+```sql
+ALTER TABLE users CHANGE COLUMN passowrd password VARCHAR(255) NOT NULL;
 ```
 
-**macOS / Linux**
+### 2. Configure the database connection
 
-```sh
-cp .env.example .env
+Create a `.env` file in the repository root. The application reads these optional settings; update the password and any values that differ in your local MySQL setup:
+
+```dotenv
+MYSQL_HOST=127.0.0.1
+MYSQL_PORT=3306
+MYSQL_USER=root
+MYSQL_PASSWORD=your_mysql_password
+MYSQL_DATABASE=crud-python
 ```
 
-Set `MYSQL_PASSWORD` to your MySQL password. Change `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USER`, or `MYSQL_DATABASE` if your MySQL setup differs. The database name defaults to `crud-python`. Keep `.env` private; it is excluded from Git.
+Keep your real `.env` private; it is excluded from Git. `MYSQL_PASSWORD` is the password for the MySQL account, not a password for the web application.
 
-## 3. Install Python dependencies
-
-Run these commands from the project folder.
+### 3. Create a virtual environment and install dependencies
 
 **Windows PowerShell**
 
@@ -60,7 +68,7 @@ py -m venv .venv
 python -m pip install -r requirements.txt
 ```
 
-If PowerShell blocks virtual-environment activation, open Command Prompt and run:
+If PowerShell blocks activation, use Command Prompt:
 
 ```bat
 .venv\Scripts\activate.bat
@@ -75,31 +83,66 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt
 ```
 
-## 4. Run the app
+### 4. Start the application
 
 ```sh
 python -m uvicorn main:app --reload
 ```
 
-Open **http://127.0.0.1:8000/** in your browser. Add, search, edit, and delete users without leaving the page. During development, FastAPI's interactive API reference is available at **http://127.0.0.1:8000/docs**.
+Open <http://127.0.0.1:8000/>. FastAPI's interactive API documentation is at <http://127.0.0.1:8000/docs>. Keep the terminal running while using the app.
 
-If you open `static/index.html` with VS Code Live Server instead, keep Uvicorn running and open the Live Server page (usually **http://127.0.0.1:5500/static/index.html**). The page sends API requests to port 8000 in that case; the FastAPI app allows this local Live Server origin.
+The API also works if you serve `static/index.html` with VS Code Live Server: start Uvicorn, then open the Live Server page (commonly <http://127.0.0.1:5500/static/index.html>). The backend allows the local Live Server origins configured in `main.py`.
 
-## API routes
+## API and examples
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/users` | Read all users |
+| `GET` | `/api/users` | Return all users (without passwords) |
 | `POST` | `/api/users` | Create a user |
-| `PUT` | `/api/users/{id}` | Update a user's details; omitting `password` keeps the current one (the page omits it when left blank) |
+| `PUT` | `/api/users/{id}` | Update a user's name/email and optionally password |
 | `DELETE` | `/api/users/{id}` | Delete a user |
 
-The API accepts `firstname`, `lastname`, `emailid`, and `password` in JSON. Password hashes are never included in API responses. Email addresses must be unique; a duplicate returns HTTP `409`, and an unknown user ID returns HTTP `404`.
+Create a user by sending JSON to `POST /api/users`:
+
+```json
+{
+  "firstname": "Maya",
+  "lastname": "Patel",
+  "emailid": "maya@example.com",
+  "password": "example-password"
+}
+```
+
+In browser JavaScript, the UI sends requests in this form:
+
+```javascript
+const response = await fetch("/api/users", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({
+    firstname: "Maya",
+    lastname: "Patel",
+    emailid: "maya@example.com",
+    password: "example-password",
+  }),
+});
+
+if (!response.ok) {
+  throw new Error(`Request failed (${response.status}).`);
+}
+```
+
+The backend validates names, email addresses, and password length before inserting the record. It returns `201 Created` for a successful create, `409 Conflict` for a duplicate email, and `404 Not Found` when an update or delete targets a missing ID. For an update, omit `password` or send it as an empty string to keep the existing password.
 
 ## Troubleshooting
 
-- **Can't connect to MySQL:** Check that the MySQL service is running and that the `.env` host, port, username, and password are correct.
-- **Access denied for `root`:** Set `MYSQL_PASSWORD` in `.env` to the password for your MySQL `root` account, then restart Uvicorn. Do not use the example placeholder password.
-- **Unknown database:** Run the database/table SQL in step 1. The app does not create the database automatically.
-- **Access denied:** Grant the configured MySQL user permission to use `crud-python`.
-- **Python module not found:** Activate the virtual environment and run `python -m pip install -r requirements.txt` again.
+- **Can't connect to MySQL:** Confirm the MySQL service is running and that `.env` has the correct host, port, username, and password. Restart Uvicorn after changing `.env`.
+- **Unknown database or table:** Run the SQL in step 1 and confirm the table has a `password` column.
+- **Access denied:** Check the MySQL credentials and ensure that account has access to the `crud-python` database.
+- **Python module not found:** Activate the virtual environment and rerun `python -m pip install -r requirements.txt`.
+- **Port already in use:** Stop the other process using port 8000 or start Uvicorn on another port, for example `python -m uvicorn main:app --reload --port 8001`.
+
+## Interview preparation
+
+- [Full-stack project interview questions and answers](FULLSTACK_PROJECT_INTERVIEW.md)
+- [Python and general full-stack interview questions and answers](PYTHON_FULLSTACK_INTERVIEW.md)
